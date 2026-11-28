@@ -1,0 +1,28 @@
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+[tui]
+screen_reader_detection_done = true
+status_line = ["thread-name", "model-with-reasoning", "used-tokens", "five-hour-limit", "weekly-limit"]
+status_line_use_colors = true
+
+[tui.keymap.chat]
+open_presets = ["f8"]
+
+[tui.presets."1"]
+label = "Sol Low"
+input = "/model gpt-6.2-sol --reasoning=low"
+
+[tui.presets."2"]
+label = "Sol Medium"
+input = "/model gpt-6.2-sol --reasoning=medium"
+
+[tui.presets."3"]
+label = "Sol High"
+input = "/model gpt-6.2-sol --reasoning=high"
+
+[tui.presets."4"]
+label = "Astra High"
+input = "/model gpt-6.2-astra --reasoning=high"
+
+[tui.model_availability_nux]
+"gpt-6.1-sol" = 4
