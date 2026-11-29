@@ -9,12 +9,12 @@ status_line_use_colors = true
 open_presets = ["f8"]
 
 [tui.presets."1"]
-label = "Sol Low"
-input = "/model gpt-6.2-sol --reasoning=low"
+label = "Luna High"
+input = "/model gpt-6-luna --reasoning=high"
 
 [tui.presets."2"]
-label = "Sol Medium"
-input = "/model gpt-6.2-sol --reasoning=medium"
+label = "Sol Low"
+input = "/model gpt-6.2-sol --reasoning=low"
 
 [tui.presets."3"]
 label = "Sol High"
