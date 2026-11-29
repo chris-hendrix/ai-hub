@@ -3,7 +3,7 @@
 - Execute a plan's checklist; `implement all <plan>` is the default.
 - Name a phase only to resume or rerun a specific one.
 - With no path, use the most recent `.rpi/plans/*.md` and confirm with the user.
-- The orchestrator owns git: create the branch per the plan's Setup, commit after each verified task.
+- The orchestrator owns git: create the branch per the plan's Details → Setup, commit after each verified task.
 - Subagents never touch git.
 
 Loop, per task:
@@ -17,3 +17,12 @@ Loop, per task:
   - Still failing: stop and surface to the user; never mark complete or work around the plan.
 - Stay in the orchestrator role; don't implement tasks yourself.
 - Phase boundaries are the natural points to check in with the user.
+
+## Unattended (`--afk`)
+
+`implement all <plan> --afk` runs the whole plan with nobody watching. Invoking it is the authorization.
+
+- No questions: with no plan path, use the most recent `.rpi/plans/*.md` without confirming it, and skip the phase-boundary check-ins.
+- Subagents run on Sonnet (`model: "sonnet"`).
+- The failure rule still binds: retry once, then stop and report. Never mark a failing task done or work around the plan.
+- End with one terse report: tasks done, deviations logged, branch, and where it stopped if it did.
