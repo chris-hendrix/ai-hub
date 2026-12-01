@@ -4,6 +4,8 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "$0")" && pwd)"
 OPENCODE_HOME="$REPO_DIR/harness/.opencode"
 PI_HOME="$REPO_DIR/harness/.pi"
+CODEX_HARNESS="$REPO_DIR/harness/.codex"
+CODEX_SETTINGS_DIR="${HOME}/.codex"
 AGENTS_SKILLS_SRC="${HOME}/.agents/skills"
 
 # ---------------------------------------------------------------------------
@@ -148,6 +150,103 @@ repair_pi_skills_sh_links() {
     done
 }
 
+# Codex keeps runtime state and credentials in ~/.codex, so manage only the
+# tracked settings files and selected skill links; never replace the whole dir.
+codex_link_is_current() {
+    local path="$1"
+    local target="$2"
+    [ -L "$path" ] && [ "$(readlink -f "$path" 2>/dev/null || true)" = "$(readlink -f "$target" 2>/dev/null || true)" ]
+}
+
+backup_codex_path() {
+    local path="$1"
+    local stamp backup n=2
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    backup="$path.bak-$stamp"
+    while [ -e "$backup" ] || [ -L "$backup" ]; do
+        backup="$path.bak-$stamp-$n"
+        n=$((n + 1))
+    done
+    mv "$path" "$backup"
+    echo "  Codex backup: $path -> $backup"
+}
+
+ensure_codex_file_link() {
+    local relative="$1"
+    local managed="$CODEX_HARNESS/$relative"
+    local global="$CODEX_SETTINGS_DIR/$relative"
+
+    if [ ! -e "$managed" ]; then
+        if [ -f "$global" ]; then
+            mkdir -p "$(dirname "$managed")"
+            cp -p "$global" "$managed"
+            echo "  Codex settings imported: $relative"
+        else
+            echo "  Codex settings missing in both locations: $relative" >&2
+            return 1
+        fi
+    fi
+
+    mkdir -p "$(dirname "$global")"
+    if codex_link_is_current "$global" "$managed"; then
+        echo "  Codex setting $relative: already linked"
+        return 0
+    fi
+    if [ -e "$global" ] || [ -L "$global" ]; then
+        backup_codex_path "$global"
+    fi
+    ln -s "$managed" "$global"
+    echo "  Codex setting $relative: linked"
+}
+
+ensure_codex_skill_link() {
+    local name="$1"
+    local managed="$REPO_DIR/skills/$name"
+    local global="$AGENTS_SKILLS_SRC/$name"
+    if [ ! -d "$managed" ]; then
+        echo "  Codex source skill missing: $managed" >&2
+        return 1
+    fi
+    mkdir -p "$(dirname "$global")"
+
+    if codex_link_is_current "$global" "$managed"; then
+        echo "  Codex skill $name: already linked"
+        return 0
+    fi
+    if [ -e "$global" ] || [ -L "$global" ]; then
+        backup_codex_path "$global"
+    fi
+    ln -s "$managed" "$global"
+    echo "  Codex skill $name: linked"
+}
+
+ensure_codex_harness_links() {
+    mkdir -p "$CODEX_HARNESS/rules"
+    local failed=0
+    ensure_codex_file_link "config.toml" || failed=1
+    ensure_codex_file_link "rules/default.rules" || failed=1
+    ensure_codex_skill_link "rpi" || failed=1
+    ensure_codex_skill_link "ytm" || failed=1
+    return "$failed"
+}
+
+remove_codex_link() {
+    local path="$1"
+    local target="$2"
+    if codex_link_is_current "$path" "$target"; then
+        rm "$path"
+        echo "  removed $path"
+        local latest
+        latest="$(ls -d "$path".bak-* 2>/dev/null | sort -V | tail -1)"
+        if [ -n "$latest" ] && { [ -e "$latest" ] || [ -L "$latest" ]; }; then
+            mv "$latest" "$path"
+            echo "  restored $path from $latest"
+        fi
+    else
+        echo "  skip $path (not the Codex harness link)"
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # commands
 # ---------------------------------------------------------------------------
@@ -160,8 +259,9 @@ do_install() {
         echo "Another install is running (lock /tmp/ai-hub-install.lock)" >&2
         return 1
     fi
-    echo "Installing home symlinks ($target)..."
+    echo "Installing agent settings ($target)..."
     local failed=0
+    local codex_failed=0
     if [[ "$target" == "all" || "$target" == "opencode" ]]; then
         ensure_home_symlink "${HOME}/.opencode" "$OPENCODE_HOME" "opencode home" || failed=$?
         ensure_home_symlink "${HOME}/.config/opencode" "$OPENCODE_HOME" "opencode config (XDG bridge)" || true
@@ -169,9 +269,16 @@ do_install() {
     if [[ "$target" == "all" || "$target" == "pi" ]]; then
         ensure_home_symlink "${HOME}/.pi" "$PI_HOME" "pi home" || true
     fi
+    if [[ "$target" == "all" || "$target" == "codex" ]]; then
+        ensure_codex_harness_links || codex_failed=1
+    fi
     if [[ $failed -eq 2 ]]; then
         echo ""
-        echo "One or more homes exist as real directories. Run '$0 migrate [opencode|pi|all]' to back up and flip them."
+        echo "One or more homes exist as real directories. Run '$0 migrate [opencode|pi|codex|all]' to back up and flip them."
+        return 1
+    fi
+    if [[ $codex_failed -ne 0 ]]; then
+        echo "Codex setup failed; see the messages above." >&2
         return 1
     fi
     echo "Ensuring intra-repo skill links..."
@@ -197,6 +304,9 @@ do_repair() {
     fi
     if [[ "$target" == "all" || "$target" == "pi" ]]; then
         ensure_home_symlink "${HOME}/.pi" "$PI_HOME" "pi home" || true
+    fi
+    if [[ "$target" == "all" || "$target" == "codex" ]]; then
+        ensure_codex_harness_links || true
     fi
     echo "Done."
 }
@@ -230,6 +340,17 @@ do_migrate() {
     if [[ "$target" == "all" || "$target" == "pi" ]]; then
         needed=$((needed + 1))
         if [ -L "${HOME}/.pi" ] && [[ "$(readlink "${HOME}/.pi")" == "$PI_HOME" ]]; then already=$((already + 1)); fi
+    fi
+    if [[ "$target" == "all" || "$target" == "codex" ]]; then
+        needed=$((needed + 4))
+        for pair in \
+            "${CODEX_SETTINGS_DIR}/config.toml:$CODEX_HARNESS/config.toml" \
+            "${CODEX_SETTINGS_DIR}/rules/default.rules:$CODEX_HARNESS/rules/default.rules" \
+            "$AGENTS_SKILLS_SRC/rpi:$REPO_DIR/skills/rpi" \
+            "$AGENTS_SKILLS_SRC/ytm:$REPO_DIR/skills/ytm"; do
+            IFS=: read -r link tgt <<< "$pair"
+            if codex_link_is_current "$link" "$tgt"; then already=$((already + 1)); fi
+        done
     fi
     if [[ $already -eq $needed && $needed -gt 0 ]]; then
         echo "Already migrated ($target). Running repair..."
@@ -412,6 +533,9 @@ do_migrate() {
         ln -sfn "$PI_HOME" "${HOME}/.pi"
         echo "  ~/.pi -> $PI_HOME"
     fi
+    if [[ "$target" == "all" || "$target" == "codex" ]]; then
+        ensure_codex_harness_links
+    fi
 
     echo "Ensuring intra-repo skill links..."
     ensure_intra_repo_skills
@@ -419,6 +543,7 @@ do_migrate() {
     echo ""
     echo "Migration complete. Backups:"
     ls -d "${HOME}/.opencode.bak-$ts" "${HOME}/.config/opencode.bak-$ts" "${HOME}/.pi.bak-$ts" 2>/dev/null || true
+    echo "Codex settings backups, if any, are kept beside their original paths under ~/.codex."
     echo "Verify with: opencode --version && opencode debug config | head -20"
     echo "Delete backups only after verifying: rm -rf ~/.opencode.bak-$ts ~/.config/opencode.bak-$ts ~/.pi.bak-$ts"
 }
@@ -435,11 +560,11 @@ do_uninstall() {
     if [[ "$target" == "all" || "$target" == "opencode" ]]; then pairs+=("${HOME}/.opencode:$OPENCODE_HOME" "${HOME}/.config/opencode:$OPENCODE_HOME"); fi
     if [[ "$target" == "all" || "$target" == "pi" ]]; then pairs+=("${HOME}/.pi:$PI_HOME"); fi
     for pair in "${pairs[@]}"; do
-        IFS=: read -r link target <<< "$pair"
+        IFS=: read -r link tgt <<< "$pair"
         if [ -L "$link" ]; then
             local cur
             cur="$(readlink "$link")"
-            if [[ "$cur" == "$target" ]]; then
+            if [[ "$cur" == "$tgt" ]]; then
                 rm "$link"
                 echo "  removed $link"
             elif [[ "$cur" == "$REPO_DIR"* ]]; then
@@ -452,6 +577,13 @@ do_uninstall() {
             echo "  skip $link (not a symlink)"
         fi
     done
+
+    if [[ "$target" == "all" || "$target" == "codex" ]]; then
+        remove_codex_link "$CODEX_SETTINGS_DIR/config.toml" "$CODEX_HARNESS/config.toml"
+        remove_codex_link "$CODEX_SETTINGS_DIR/rules/default.rules" "$CODEX_HARNESS/rules/default.rules"
+        remove_codex_link "$AGENTS_SKILLS_SRC/rpi" "$REPO_DIR/skills/rpi"
+        remove_codex_link "$AGENTS_SKILLS_SRC/ytm" "$REPO_DIR/skills/ytm"
+    fi
 
     # Restore latest backups if present (respect target)
     local restore_dirs=()
@@ -469,7 +601,7 @@ do_uninstall() {
         fi
     done
     if [[ $restored -eq 0 ]]; then
-        echo "  (no backups to restore — homes left absent; recreate manually if needed)"
+        echo "  (no home-directory backups to restore)"
     fi
 }
 
@@ -487,7 +619,7 @@ case "${1:-install}" in
         do_uninstall "${2:-all}"
         ;;
     *)
-        echo "Usage: $0 [install|repair|migrate|uninstall] [opencode|pi|all]" >&2
+        echo "Usage: $0 [install|repair|migrate|uninstall] [opencode|pi|codex|all]" >&2
         exit 1
         ;;
 esac

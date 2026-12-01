@@ -1,0 +1,7 @@
+prefix_rule(pattern=["git", "switch", "-c", "feat/pi-worktree-status-rpi-scratch"], decision="allow")
+prefix_rule(pattern=["git", "push", "-u", "origin", "feat/pi-worktree-status-rpi-scratch"], decision="allow")
+prefix_rule(pattern=["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"], decision="allow")
+prefix_rule(pattern=["./install.sh", "install", "codex"], decision="allow")
+prefix_rule(pattern=["ctx7", "library", "Model Context Protocol TypeScript SDK", "stateless streamable HTTP Fastify transport"], decision="allow")
+prefix_rule(pattern=["ctx7", "docs", "/modelcontextprotocol/typescript-sdk", "Stateless Streamable HTTP JSON response transport with existing Node HTTP frameworks"], decision="allow")
+prefix_rule(pattern=["git", "switch", "-c", "feat/codex-presets"], decision="allow")

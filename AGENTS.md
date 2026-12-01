@@ -1,13 +1,14 @@
 # ai-hub — Coding Agent Hub
 
-This repo is the single source of truth for both coding agents used in daily development: **opencode** and **pi**.
-It houses their home dirs under `harness/` and shared custom skills under `skills/`.
+This repo is the single source of truth for coding-agent settings used in daily development: **opencode**, **pi**, and **Codex**.
+It houses their tracked settings under `harness/` and shared custom skills under `skills/`.
 
 ## Layout
 
 ```
 ai-hub/
 ├── harness/
+│   ├── .codex/             # Codex settings files linked into ~/.codex; runtime stays in ~/.codex
 │   ├── .opencode/          # opencode home — symlinked as ~/.opencode and ~/.config/opencode
 │   │   ├── opencode.json   # global opencode config (agents, mcp, permissions)
 │   │   ├── agents/         # opencode agent definitions (deep, fast, orchestrate)
@@ -23,7 +24,7 @@ ai-hub/
 ├── skills/rpi/             # opencode skill source of truth (pi will get its own rpi extension separately)
 ├── packages/pi-torch/      # publishable pi package: /handoff + /pickup (sessions are the only storage)
 ├── .env.example            # required env vars (CONTEXT7_API_KEY, etc.)
-├── install.sh              # migrate | install | uninstall | repair (supports opencode|pi|all)
+├── install.sh              # migrate | install | uninstall | repair (supports opencode|pi|codex|all)
 └── Makefile               # make install / make opencode / make pi / migrate / repair / uninstall
 ```
 
@@ -34,16 +35,23 @@ After `install.sh install` (or `migrate` on first run):
 - `~/.opencode          → ~/git/ai-hub/harness/.opencode`  (preserves `~/.zshrc` PATH entry `~/.opencode/bin`)
 - `~/.config/opencode   → ~/git/ai-hub/harness/.opencode`  (XDG bridge — opencode resolves config via `xdgConfig/opencode`)
 - `~/.pi                → ~/git/ai-hub/harness/.pi`
+- `~/.codex/config.toml → ~/git/ai-hub/harness/.codex/config.toml`
+- `~/.codex/rules/default.rules → ~/git/ai-hub/harness/.codex/rules/default.rules`
+- `~/.agents/skills/rpi → ~/git/ai-hub/skills/rpi`
+- `~/.agents/skills/ytm → ~/git/ai-hub/skills/ytm`
+
+Codex keeps its real `~/.codex` directory for credentials, sessions, caches, and other runtime state. The installer manages only the tracked settings files above. Codex discovers global skills in `~/.agents/skills`, shared with other agents.
 
 Both opencode config paths resolve to the **same physical dir**, so config merging is idempotent.
 
-Shared skills: `skills/rpi` lives once at the repo root; opencode consumes it via a tracked **relative** intra-repo symlink:
+Shared skills: `skills/rpi` and `skills/ytm` live once at the repo root. opencode consumes them via tracked **relative** intra-repo symlinks:
 
 - `harness/.opencode/skills/rpi → ../../../skills/rpi`
+- `harness/.opencode/skills/ytm → ../../../skills/ytm`
 
 pi skills are **user-managed** (`npx skills add <name> --agent pi`) and live gitignored in `harness/.pi/agent/skills/` — reinstall per-skill after migration.
 
-`~/.claude/skills` and `~/.agents/skills` are **untouched** — skills.sh keeps managing them.
+`~/.claude/skills` is **untouched** — skills.sh keeps managing it. The installer links only this repo's `rpi` and `ytm` skills into `~/.agents/skills`; other skills there remain user-managed.
 
 ## Sensitive / Untracked Files (never commit)
 
@@ -87,7 +95,7 @@ cd packages/pi-torch && node --test && npx tsc --noEmit
 ## Maintenance
 
 ```sh
-make install    # idempotent — (re)create the 3 home symlinks + skill links (fresh clone or re-run)
+make install    # idempotent — link opencode/pi homes, Codex settings, and selected shared skills
 make repair     # fix intra-repo skill links + rewrite pi skills.sh absolute links + prune circular links
 make migrate    # one-time: backup homes → move content into repo → flip symlinks (see install.sh)
 make uninstall  # remove symlinks, restore .bak-* if present
@@ -105,7 +113,8 @@ Backups from `migrate` are at `~/.opencode.bak-*`, `~/.config/opencode.bak-*`, `
 2. Symlink it into both agents:
    - `ln -s ../../../skills/<name> harness/.opencode/skills/<name>`
    - `ln -s ../../../../skills/<name> harness/.pi/agent/skills/<name>`
-3. `make repair` to verify; `git add` the new dir + symlinks.
+   - Codex loads global skills from `~/.agents/skills`; `rpi` and `ytm` are managed there by install.sh. Add other skills there with `ln -s "$PWD/skills/<name>" ~/.agents/skills/<name>` if they should be installed for Codex.
+3. `make repair` to restore managed links; `git add` the new dir + tracked symlinks.
 
 ## Conventions
 
